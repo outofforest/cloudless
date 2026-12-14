@@ -1189,8 +1189,11 @@ func configureFirewall(sources []firewall.RuleSource) error {
 			r.Table = r.Chain.Table
 			conn.AddRule(r)
 		}
+		if err := conn.Flush(); err != nil {
+			return errors.WithStack(err)
+		}
 	}
-	return errors.WithStack(conn.Flush())
+	return nil
 }
 
 func configureLimits() error {
