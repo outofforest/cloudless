@@ -20,6 +20,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/outofforest/cloudless"
+	"github.com/outofforest/cloudless/pkg/eye/metrics"
 	"github.com/outofforest/cloudless/pkg/host"
 	"github.com/outofforest/libexec"
 	"github.com/outofforest/logger"
@@ -36,46 +37,43 @@ var shells = []string{
 
 // Service returns SSH service.
 func Service(authorizedKeys ...string) host.Configurator {
-	return cloudless.Service("ssh", func(ctx context.Context) error {
-		return run(ctx, authorizedKeys)
-	})
-}
-
-func run(ctx context.Context, authorizedKeys []string) error {
-	if len(authorizedKeys) == 0 {
-		return errors.New("no authorized keys specified")
-	}
-
-	authKeys := make([][]byte, 0, len(authorizedKeys))
-	for _, k := range authorizedKeys {
-		key, err := base64.RawStdEncoding.DecodeString(k)
-		if err != nil {
-			return errors.Wrapf(err, "failed to base64 decode key %q", k)
-		}
-		authKeys = append(authKeys, key)
-	}
-
-	_, privKey, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		return errors.WithStack(err)
-	}
-
-	signer, err := ssh.NewSignerFromKey(privKey)
-	if err != nil {
-		return errors.WithStack(err)
-	}
-
-	for {
-		if err := runServer(ctx, signer, authKeys); err != nil {
-			if errors.Is(err, ctx.Err()) {
-				return err
+	set := metrics.NewSet()
+	return cloudless.Join(
+		cloudless.Metrics(set),
+		cloudless.Service("ssh", func(ctx context.Context) error {
+			if len(authorizedKeys) == 0 {
+				return errors.New("no authorized keys specified")
 			}
-			logger.Get(ctx).Error("SSH server failed", zap.Error(err))
-		}
-	}
-}
 
-func runServer(ctx context.Context, signer ssh.Signer, authKeys [][]byte) error {
+			authKeys := make([][]byte, 0, len(authorizedKeys))
+			for _, k := range authorizedKeys {
+				key, err := base64.RawStdEncoding.DecodeString(k)
+				if err != nil {
+					return errors.Wrapf(err, "failed to base64 decode key %q", k)
+				}
+				authKeys = append(authKeys, key)
+			}
+
+			_, privKey, err := ed25519.GenerateKey(nil)
+			if err != nil {
+				return errors.WithStack(err)
+			}
+
+			signer, err := ssh.NewSignerFromKey(privKey)
+			if err != nil {
+				return errors.WithStack(err)
+			}
+
+			return run(ctx, signer, authKeys, set)
+		}),
+	)
+}
+func run(
+	ctx context.Context,
+	signer ssh.Signer,
+	authKeys [][]byte,
+	metricSet *metrics.Set,
+) error {
 	var shell string
 loop:
 	for _, sh := range shells {
@@ -96,6 +94,9 @@ loop:
 	}
 	defer l.Close()
 
+	counterAttempts := metricSet.GetOrCreateCounter("ssh_attempts_total")
+	counterSuccess := metricSet.GetOrCreateCounter("ssh_success_total")
+
 	config := &ssh.ServerConfig{
 		Config: ssh.Config{
 			KeyExchanges: []string{"curve25519-sha256"},
@@ -110,7 +111,12 @@ loop:
 					return &ssh.Permissions{}, nil
 				}
 			}
-			return nil, errors.Errorf("unauthorized key %q", base64.RawStdEncoding.EncodeToString(mKey))
+			return nil, errors.New("unauthorized")
+		},
+		AuthLogCallback: func(conn ssh.ConnMetadata, method string, err error) {
+			if err == nil {
+				counterSuccess.Inc()
+			}
 		},
 	}
 	config.AddHostKey(signer)
@@ -130,6 +136,8 @@ loop:
 					}
 					return errors.WithStack(err)
 				}
+
+				counterAttempts.Inc()
 
 				spawn("client", parallel.Continue, func(ctx context.Context) error {
 					if err := client(ctx, conn, config, shell); err != nil {
