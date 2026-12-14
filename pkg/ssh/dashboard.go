@@ -6,7 +6,7 @@ import (
 	grafanatypes "github.com/outofforest/cloudless/pkg/grafana/types"
 )
 
-// Dashboard is the dashboard providing host parameters.
+// Dashboard is the dashboard of SSH server.
 //
 //go:embed dashboard.json
 var Dashboard grafanatypes.Dashboard
