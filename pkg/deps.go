@@ -1,4 +1,4 @@
-//nolint:lll,revive,godoclint
+//nolint:lll,revive,godoclint,godot
 package pkg
 
 const (
