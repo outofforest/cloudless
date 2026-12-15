@@ -1,25 +1,32 @@
-//nolint:lll,revive,godoclint
+//nolint:lll,revive,godoclint,godot
 package pkg
 
 const (
-	// https://hub.docker.com/_/node/tags
-	NodeDockerImage = "node@sha256:65fb44a19eb983bc475aebef8ca3416da172e5b7b0e52418cca100997959ca6e"
+	// https://hub.docker.com/_/node
+	// 26.15.0-alpine3.25
+	NodeDockerImage = "node@sha256:1901ffc4729c63a7d7da13cd16ed929906263dae22d7f6dad02bdbb0dd4ecad8"
 
-	// https://hub.docker.com/_/busybox/tags
-	BusyboxDockerImage = "busybox@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4"
+	// https://hub.docker.com/_/busybox
+	// 1.38.0-musl
+	BusyboxDockerImage = "busybox@sha256:6270d1613df4d3be758e193aae3d12e40cd68eee901e133054524672ea89a4e6"
 
-	// https://hub.docker.com/r/roundcube/roundcubemail/tags
-	RoundcubeDockerImage = "roundcube/roundcubemail@sha256:6fa240270f0d0fd87bacd3b35a70862b8e48aab055172e1ebcb0ae6c5db0da13"
+	// https://hub.docker.com/r/roundcube/roundcubemail
+	// 1.7.7-apache
+	RoundcubeDockerImage = "roundcube/roundcubemail@sha256:078f4be6a36bb093c62f7a9486544f0c1df03a5be71f2286089a5000ad424b29"
 
-	// https://hub.docker.com/r/grafana/grafana/tags
-	GrafanaDockerImage = "grafana/grafana@sha256:c61db21dcb558e3c075098fe45ec05ebee5e2fd6861c68617c9dac7181ab24c0"
+	// https://hub.docker.com/r/grafana/grafana
+	// 13.4.0-distroless-slim
+	GrafanaDockerImage = "grafana/grafana@sha256:c57432b41b1c8fb787dc05d2ce14b214a91a89d1876bc0b6175eb3578a4dd8da"
 
-	// https://hub.docker.com/r/grafana/loki/tags
-	LokiDockerImage = "grafana/loki@sha256:569e5cab050b7705eb82080335ff9a8bd329650b358bb0d42131e3ced8d9492e"
+	// https://hub.docker.com/r/grafana/loki
+	// 3.7.11-amd64
+	LokiDockerImage = "grafana/loki@sha256:a553c31d41ebd82bc676c87835bbfd6d7625b5382d1884fe124fc81de01c3461"
 
-	// https://hub.docker.com/r/prom/prometheus/tags
-	PrometheusDockerImage = "prom/prometheus@sha256:654d8f0008e660c00203e0b94938ec7b804e35b5772641d6416c20fff7684ee9"
+	// https://hub.docker.com/r/prom/prometheus
+	// v3.17.0-distroless
+	PrometheusDockerImage = "prom/prometheus@sha256:cc27bd40a811a539a63172b72dfe244b1c20a61ef64636d15c237b0e680e03b9"
 
 	// https://github.com/letsencrypt/pebble/pkgs/container/pebble
-	PebbleDockerImage = "ghcr.io/letsencrypt/pebble@sha256:5080492187bea12909c053d7a2b90a9e95104ef1c82381828e7823db71ce7e54"
+	// 2.10.3
+	PebbleDockerImage = "ghcr.io/letsencrypt/pebble@sha256:b436c398c723ca209129218e907a3c3fdcaeab71bc42e5bdef819645ad94ac37"
 )
