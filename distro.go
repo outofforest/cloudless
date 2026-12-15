@@ -317,6 +317,8 @@ func streamFromURL(ctx context.Context, url string) (retR io.ReadCloser, retErr 
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
+	// Polish ICM server blocks requests from go agent.
+	req.Header.Add("User-Agent", "curl/8.7.1")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, errors.WithStack(err)
