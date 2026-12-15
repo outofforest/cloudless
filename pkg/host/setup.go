@@ -47,7 +47,7 @@ const (
 
 	btrfsFilesystem = "btrfs"
 	// https://btrfs.readthedocs.io/en/latest/Administration.html#btrfs-specific-mount-options
-	btrfsOptions = "commit=1,flushoncommit,rescue=usebackuproot"
+	btrfsOptions = "commit=1,flushoncommit"
 
 	qemuSocket = "/var/run/libvirt/virtqemud-sock"
 )
