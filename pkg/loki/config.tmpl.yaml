@@ -34,7 +34,7 @@ analytics:
   reporting_enabled: false
 
 limits_config:
-  retention_period: 48h
+  retention_period: 168h
   discover_service_name: []
 
 compactor:
