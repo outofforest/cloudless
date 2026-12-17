@@ -52,7 +52,7 @@ func Container(appName string, configurators ...Configurator) host.Configurator 
 				"--config.file", configPath,
 				"--web.listen-address", fmt.Sprintf("0.0.0.0:%d", Port),
 				"--storage.tsdb.path", filepath.Join(appDir, "data"),
-				"--storage.tsdb.retention.time=1m",
+				"--storage.tsdb.retention.time=7d",
 				"--log.format=json",
 				"--log.level=info",
 			),
