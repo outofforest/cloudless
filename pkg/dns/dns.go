@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unsafe"
 
+	vmetrics "github.com/VictoriaMetrics/metrics"
 	"github.com/pkg/errors"
 	"go.uber.org/zap"
 	"golang.org/x/net/ipv4"
@@ -15,6 +16,7 @@ import (
 	"github.com/outofforest/cloudless"
 	"github.com/outofforest/cloudless/pkg/dns/acme"
 	"github.com/outofforest/cloudless/pkg/dns/dkim"
+	"github.com/outofforest/cloudless/pkg/eye/metrics"
 	"github.com/outofforest/cloudless/pkg/host"
 	"github.com/outofforest/logger"
 	"github.com/outofforest/parallel"
@@ -61,30 +63,49 @@ func Service(configurators ...Configurator) host.Configurator {
 		configurator(&config)
 	}
 
-	return cloudless.Service("dns", func(ctx context.Context) error {
-		return run(ctx, config)
-	})
+	set := metrics.NewSet()
+	return cloudless.Join(
+		cloudless.Metrics(set),
+		cloudless.Service("dns", func(ctx context.Context) error {
+			return newDNS(
+				config,
+				set.GetOrCreateCounter("dns_errors_total"),
+			).Run(ctx)
+		}),
+	)
 }
 
-func run(ctx context.Context, config Config) error {
+type dns struct {
+	config       Config
+	errorCounter *vmetrics.Counter
+}
+
+func newDNS(config Config, errorCounter *vmetrics.Counter) *dns {
+	return &dns{
+		config:       config,
+		errorCounter: errorCounter,
+	}
+}
+
+func (d *dns) Run(ctx context.Context) error {
 	return parallel.Run(ctx, func(ctx context.Context, spawn parallel.SpawnFn) error {
 		var acmeServer *acme.Handler
 		var dkimServer *dkim.Handler
 		var forwardCh chan forwardRequest
 
-		if config.ACMEWaveConfig != nil {
-			acmeServer = acme.New(*config.ACMEWaveConfig)
+		if d.config.ACMEWaveConfig != nil {
+			acmeServer = acme.New(*d.config.ACMEWaveConfig)
 			spawn("acme", parallel.Fail, acmeServer.Run)
 		}
-		if config.DKIMWaveConfig != nil {
-			dkimServer = dkim.New(*config.DKIMWaveConfig)
+		if d.config.DKIMWaveConfig != nil {
+			dkimServer = dkim.New(*d.config.DKIMWaveConfig)
 			spawn("dkim", parallel.Fail, dkimServer.Run)
 		}
-		if len(config.ForwardFor) > 0 && len(config.ForwardTo) > 0 {
+		if len(d.config.ForwardFor) > 0 && len(d.config.ForwardTo) > 0 {
 			forwardCh = make(chan forwardRequest, forwardChCapacity)
 
 			spawn("forwarder", parallel.Fail, func(ctx context.Context) error {
-				return runForwarders(ctx, config.ForwardTo, forwardCh)
+				return runForwarders(ctx, d.config.ForwardTo, forwardCh)
 			})
 		}
 		spawn("listeners", parallel.Fail, func(ctx context.Context) error {
@@ -94,7 +115,7 @@ func run(ctx context.Context, config Config) error {
 			return parallel.Run(ctx, func(ctx context.Context, spawn parallel.SpawnFn) error {
 				spawn("udpListener", parallel.Fail, func(ctx context.Context) error {
 					for {
-						if err := runUDPListener(ctx, config, forwardCh, acmeServer, dkimServer); err != nil {
+						if err := d.runUDPListener(ctx, forwardCh, acmeServer, dkimServer); err != nil {
 							if errors.Is(err, ctx.Err()) {
 								return err
 							}
@@ -102,9 +123,9 @@ func run(ctx context.Context, config Config) error {
 						}
 					}
 				})
-				spawn("udpListener", parallel.Fail, func(ctx context.Context) error {
+				spawn("tcpListener", parallel.Fail, func(ctx context.Context) error {
 					for {
-						if err := runTCPListener(ctx, config, forwardCh, acmeServer, dkimServer); err != nil {
+						if err := d.runTCPListener(ctx, forwardCh, acmeServer, dkimServer); err != nil {
 							if errors.Is(err, ctx.Err()) {
 								return err
 							}
@@ -121,16 +142,15 @@ func run(ctx context.Context, config Config) error {
 	})
 }
 
-func runUDPListener(
+func (d *dns) runUDPListener(
 	ctx context.Context,
-	config Config,
 	forwardCh chan<- forwardRequest,
 	acmeServer *acme.Handler,
 	dkimServer *dkim.Handler,
 ) error {
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{
 		IP:   net.IPv4zero,
-		Port: int(config.DNSPort),
+		Port: int(d.config.DNSPort),
 	})
 	if err != nil {
 		return errors.WithStack(err)
@@ -165,7 +185,7 @@ func runUDPListener(
 
 				queryID++
 				responseF := newUDPResponseFunc(conn, cm, addr)
-				resp := resolveQuery(buff[:n], addr.IP, config, queryID, forwardCh, acmeServer, dkimServer, responseF,
+				resp := d.resolveQuery(buff[:n], addr.IP, queryID, forwardCh, acmeServer, dkimServer, responseF,
 					defaultMaxUDPMsgLength)
 				if resp != nil {
 					if err := responseF(resp); err != nil {
@@ -179,16 +199,15 @@ func runUDPListener(
 	})
 }
 
-func runTCPListener(
+func (d *dns) runTCPListener(
 	ctx context.Context,
-	config Config,
 	forwardCh chan<- forwardRequest,
 	acmeServer *acme.Handler,
 	dkimServer *dkim.Handler,
 ) error {
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{
 		IP:   net.IPv4zero,
-		Port: int(config.DNSPort),
+		Port: int(d.config.DNSPort),
 	})
 	if err != nil {
 		return errors.WithStack(err)
@@ -224,7 +243,7 @@ func runTCPListener(
 				responseF := newTCPResponseFunc(conn)
 				addr := conn.RemoteAddr().(*net.TCPAddr)
 				buff = buff[tcpLengthPrefix:]
-				resp := resolveQuery(buff, addr.IP, config, queryID, forwardCh, acmeServer, dkimServer, responseF,
+				resp := d.resolveQuery(buff, addr.IP, queryID, forwardCh, acmeServer, dkimServer, responseF,
 					uint16(cap(buff)))
 				if resp != nil {
 					if err := responseF(resp); err != nil {
@@ -236,6 +255,147 @@ func runTCPListener(
 
 		return nil
 	})
+}
+
+func (d *dns) resolveQuery(
+	buff []byte,
+	addr net.IP,
+	queryID uint64,
+	forwardCh chan<- forwardRequest,
+	acmeServer *acme.Handler,
+	dkimServer *dkim.Handler,
+	responseF responseFunc,
+	maxMsgLength uint16,
+) []byte {
+	h, ok := readHeader(buff)
+	if !ok || h.QR || h.TC || h.QDCount == 0 || h.RCode != 0x00 || h.ANCount != 0 || h.NSCount != 0 {
+		h.RCode = rCodeFormatError
+		return d.newErrorResponse(h, buff)
+	}
+	if h.Opcode != 0x00 || h.QDCount > 1 {
+		h.RCode = rCodeNotImplemented
+		return d.newErrorResponse(h, buff)
+	}
+
+	arCount := h.ARCount
+
+	h.QR = true
+	h.AA = true
+	h.RA = h.RD && forwardCh != nil && isForwardingAllowed(addr, d.config.ForwardFor)
+	h.QDCount = 0
+	h.ANCount = 0
+	h.NSCount = 0
+	h.ARCount = 0
+
+	q, b, ok := readQuery(buff[headerSize:])
+	if !ok || q.QName == "" {
+		h.RCode = rCodeFormatError
+		return d.newErrorResponse(h, buff)
+	}
+
+	var opt *rRecord
+	for range arCount {
+		var r rRecord
+		var ok bool
+
+		r, b, ok = readRecord(b)
+		if !ok || uint16(len(b)) < r.RDLength {
+			h.RCode = rCodeFormatError
+			return d.newErrorResponse(h, buff)
+		}
+		b = b[r.RDLength:]
+
+		if r.Type != typeOPT {
+			continue
+		}
+
+		if opt != nil || r.Name != "" {
+			h.RCode = rCodeFormatError
+			return d.newErrorResponse(h, buff)
+		}
+
+		opt = &r
+
+		opt.TTL = 0
+		opt.RDLength = 0
+
+		if opt.Class > uint16(cap(buff)) {
+			opt.Class = uint16(cap(buff))
+		}
+
+		maxMsgLength = opt.Class
+	}
+
+	b = putQuery(q, buff[headerSize:headerSize], &h, maxMsgLength)
+
+	if q.QClass != classInternet {
+		h.RCode = rCodeNotImplemented
+		return d.newErrorResponse(h, buff)
+	}
+
+	q.QName = strings.ToLower(q.QName)
+	zConfig, ok := zone(q.QName, d.config.Zones)
+
+	if !ok {
+		if h.RA {
+			fBuff := make([]byte, len(buff)+tcpLengthPrefix)
+			copy(fBuff[tcpLengthPrefix:], buff)
+			doneCh := make(chan struct{}, 1)
+			doneCh <- struct{}{}
+
+			var successCount uint64
+			for fi := range uint64(len(d.config.ForwardTo)) {
+				select {
+				case forwardCh <- forwardRequest{
+					ForwardIPIndex: fi,
+					Query:          fBuff[tcpLengthPrefix:],
+					ResponseF:      responseF,
+					DoneCh:         doneCh,
+				}:
+					successCount++
+				default:
+				}
+			}
+			if successCount == 0 {
+				h.RCode = rCodeServerFailure
+				return d.newErrorResponse(h, buff)
+			}
+			return nil
+		}
+
+		h.RCode = rCodeRefused
+		return d.newErrorResponse(h, buff)
+	}
+
+	b = resolve(q, zConfig, b, queryID, acmeServer, dkimServer, &h, maxMsgLength)
+
+	if opt != nil {
+		b = putRecord(*opt, b, &h, maxMsgLength)
+	}
+
+	putHeader(h, buff[:0])
+
+	if h.RCode != rCodeOK {
+		b = nil
+	}
+
+	return buff[:headerSize+len(b)]
+}
+
+func (d *dns) newErrorResponse(h header, b []byte) []byte {
+	d.errorCounter.Inc()
+
+	h.QR = true
+	h.AA = true
+	h.TC = false
+	h.RA = false
+	h.QDCount = 0
+	h.ANCount = 0
+	h.NSCount = 0
+	h.ARCount = 0
+
+	putHeader(h, b[:0])
+	return b[:headerSize]
 }
 
 func receiveTCPQuery(conn *net.TCPConn, buff []byte) ([]byte, error) {
@@ -284,132 +444,6 @@ func newTCPResponseFunc(conn *net.TCPConn) responseFunc {
 	}
 }
 
-func resolveQuery(
-	buff []byte,
-	addr net.IP,
-	config Config,
-	queryID uint64,
-	forwardCh chan<- forwardRequest,
-	acmeServer *acme.Handler,
-	dkimServer *dkim.Handler,
-	responseF responseFunc,
-	maxMsgLength uint16,
-) []byte {
-	h, ok := readHeader(buff)
-	if !ok || h.QR || h.TC || h.QDCount == 0 || h.RCode != 0x00 || h.ANCount != 0 || h.NSCount != 0 {
-		h.RCode = rCodeFormatError
-		return newErrorResponse(h, buff)
-	}
-	if h.Opcode != 0x00 || h.QDCount > 1 {
-		h.RCode = rCodeNotImplemented
-		return newErrorResponse(h, buff)
-	}
-
-	arCount := h.ARCount
-
-	h.QR = true
-	h.AA = true
-	h.RA = h.RD && forwardCh != nil && isForwardingAllowed(addr, config.ForwardFor)
-	h.QDCount = 0
-	h.ANCount = 0
-	h.NSCount = 0
-	h.ARCount = 0
-
-	q, b, ok := readQuery(buff[headerSize:])
-	if !ok || q.QName == "" {
-		h.RCode = rCodeFormatError
-		return newErrorResponse(h, buff)
-	}
-
-	var opt *rRecord
-	for range arCount {
-		var r rRecord
-		var ok bool
-
-		r, b, ok = readRecord(b)
-		if !ok || uint16(len(b)) < r.RDLength {
-			h.RCode = rCodeFormatError
-			return newErrorResponse(h, buff)
-		}
-		b = b[r.RDLength:]
-
-		if r.Type != typeOPT {
-			continue
-		}
-
-		if opt != nil || r.Name != "" {
-			h.RCode = rCodeFormatError
-			return newErrorResponse(h, buff)
-		}
-
-		opt = &r
-
-		opt.TTL = 0
-		opt.RDLength = 0
-
-		if opt.Class > uint16(cap(buff)) {
-			opt.Class = uint16(cap(buff))
-		}
-
-		maxMsgLength = opt.Class
-	}
-
-	b = putQuery(q, buff[headerSize:headerSize], &h, maxMsgLength)
-
-	if q.QClass != classInternet {
-		h.RCode = rCodeNotImplemented
-		return newErrorResponse(h, buff)
-	}
-
-	q.QName = strings.ToLower(q.QName)
-	zConfig, ok := zone(q.QName, config.Zones)
-
-	if !ok {
-		if h.RA {
-			fBuff := make([]byte, len(buff)+tcpLengthPrefix)
-			copy(fBuff[tcpLengthPrefix:], buff)
-			doneCh := make(chan struct{}, 1)
-			doneCh <- struct{}{}
-
-			var successCount uint64
-			for fi := range uint64(len(config.ForwardTo)) {
-				select {
-				case forwardCh <- forwardRequest{
-					ForwardIPIndex: fi,
-					Query:          fBuff[tcpLengthPrefix:],
-					ResponseF:      responseF,
-					DoneCh:         doneCh,
-				}:
-					successCount++
-				default:
-				}
-			}
-			if successCount == 0 {
-				h.RCode = rCodeServerFailure
-				return newErrorResponse(h, buff)
-			}
-			return nil
-		}
-
-		h.RCode = rCodeRefused
-		return newErrorResponse(h, buff)
-	}
-
-	b = resolve(q, zConfig, b, queryID, acmeServer, dkimServer, &h, maxMsgLength)
-
-	if opt != nil {
-		b = putRecord(*opt, b, &h, maxMsgLength)
-	}
-
-	putHeader(h, buff[:0])
-
-	if h.RCode != rCodeOK {
-		b = nil
-	}
-
-	return buff[:headerSize+len(b)]
-}
-
 func isForwardingAllowed(addr net.IP, forwardFor []net.IPNet) bool {
 	for _, n := range forwardFor {
 		if n.Contains(addr) {
@@ -417,20 +451,6 @@ func isForwardingAllowed(addr net.IP, forwardFor []net.IPNet) bool {
 		}
 	}
 	return false
-}
-
-func newErrorResponse(h header, b []byte) []byte {
-	h.QR = true
-	h.AA = true
-	h.TC = false
-	h.RA = false
-	h.QDCount = 0
-	h.ANCount = 0
-	h.NSCount = 0
-	h.ARCount = 0
-
-	putHeader(h, b[:0])
-	return b[:headerSize]
 }
 
 //nolint:gocyclo
