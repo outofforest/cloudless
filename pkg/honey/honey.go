@@ -73,7 +73,7 @@ func run(ctx context.Context, metricSet *metrics.Set) error {
 				ip, ok := netip.AddrFromSlice(conn.RemoteAddr().(*net.TCPAddr).IP)
 				if ok {
 					city, err := geoDB.City(ip)
-					if err != nil && city.Location.Latitude != nil && city.Location.Longitude != nil {
+					if err == nil && city.Location.Latitude != nil && city.Location.Longitude != nil {
 						log.Info("Honey connection", zap.Stringer("ip", ip),
 							zap.String("country", city.Country.Names.English),
 							zap.String("city", city.City.Names.English),
