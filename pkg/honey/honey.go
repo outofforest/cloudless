@@ -17,6 +17,8 @@ import (
 	"github.com/outofforest/parallel"
 )
 
+// https://www.maxmind.com/en/accounts/1474525/geoip/downloads
+//
 //go:embed GeoLite2-City_20261218.tar.gz
 var geoData []byte
 
