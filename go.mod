@@ -21,6 +21,7 @@ require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/mdlayher/genetlink v1.4.0
 	github.com/mdlayher/netlink v1.11.2
+	github.com/oschwald/geoip2-golang/v2 v2.5.0
 	github.com/outofforest/archive v0.5.1
 	github.com/outofforest/build/v2 v2.8.1
 	github.com/outofforest/libexec v0.5.1
@@ -57,7 +58,6 @@ require (
 	github.com/klauspost/compress v1.20.3 // indirect
 	github.com/kr/fs v0.1.0 // indirect
 	github.com/mdlayher/socket v0.8.0 // indirect
-	github.com/oschwald/geoip2-golang/v2 v2.5.0 // indirect
 	github.com/oschwald/maxminddb-golang/v2 v2.10.0 // indirect
 	github.com/outofforest/mass v0.2.2 // indirect
 	github.com/outofforest/spin v0.3.2 // indirect
