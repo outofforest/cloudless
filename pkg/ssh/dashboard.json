@@ -4,20 +4,21 @@
   "metadata": {
     "name": "adpsj9c",
     "namespace": "default",
-    "uid": "52265c08-9642-4a8d-b77c-0e5e926fb818",
-    "resourceVersion": "1797265878261011",
+    "uid": "b3cad6e2-7fc4-45a0-8ac8-7ef5889a37e0",
+    "resourceVersion": "1797860420506994",
     "generation": 1,
-    "creationTimestamp": "2026-12-14T16:31:18Z",
+    "creationTimestamp": "2026-12-21T13:40:20Z",
     "labels": {
-      "grafana.app/deprecatedInternalID": "2311148952248320"
+      "grafana.app/deprecatedInternalID": "301240249135104"
     },
     "annotations": {
       "grafana.app/createdBy": "access-policy:service",
       "grafana.app/managedBy": "classic-file-provisioning",
       "grafana.app/managerId": "Static",
-      "grafana.app/sourceChecksum": "e913ece3300ae6d901da04c5250c6c96",
-      "grafana.app/sourcePath": "/cloudless/apps/grafana/provisioning/dashboards/2.json",
-      "grafana.app/sourceTimestamp": "1797265764000",
+      "grafana.app/sourceChecksum": "8f57e4e84b3e354546b5ce308a5c28ea",
+      "grafana.app/sourcePath": "/cloudless/apps/grafana/provisioning/dashboards/3.json",
+      "grafana.app/sourceTimestamp": "1797860308000",
+      "grafana.app/updatedBy": "access-policy:service",
       "grafana.app/folder": ""
     }
   },
@@ -159,7 +160,7 @@
                 }
               }
             },
-            "version": "13.2.4"
+            "version": "13.4.0"
           }
         }
       },
@@ -276,7 +277,94 @@
                 }
               }
             },
-            "version": "13.2.4"
+            "version": "13.4.0"
+          }
+        }
+      },
+      "panel-3": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "PBFA97CFB590B2093"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "editorMode": "builder",
+                        "exemplar": false,
+                        "expr": "ssh_sessions_active",
+                        "interval": "",
+                        "legendFormat": "{{box}}",
+                        "range": true
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {},
+              "transformations": []
+            }
+          },
+          "description": "",
+          "id": 3,
+          "links": [],
+          "title": "Active sessions",
+          "vizConfig": {
+            "group": "stat",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "color": {
+                    "fixedColor": "#ad46ff",
+                    "mode": "thresholds"
+                  },
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      },
+                      {
+                        "color": "red",
+                        "value": 80
+                      }
+                    ]
+                  }
+                },
+                "overrides": []
+              },
+              "options": {
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "center",
+                "orientation": "horizontal",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                },
+                "showPercentChange": false,
+                "textMode": "value_and_name",
+                "wideLayout": false
+              }
+            },
+            "version": "13.4.0"
           }
         }
       }
@@ -290,9 +378,9 @@
             "spec": {
               "element": {
                 "kind": "ElementReference",
-                "name": "panel-1"
+                "name": "panel-3"
               },
-              "height": 11,
+              "height": 5,
               "width": 24,
               "x": 0,
               "y": 0
@@ -303,12 +391,25 @@
             "spec": {
               "element": {
                 "kind": "ElementReference",
+                "name": "panel-1"
+              },
+              "height": 11,
+              "width": 12,
+              "x": 0,
+              "y": 5
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "element": {
+                "kind": "ElementReference",
                 "name": "panel-2"
               },
               "height": 11,
-              "width": 24,
-              "x": 0,
-              "y": 11
+              "width": 12,
+              "x": 12,
+              "y": 5
             }
           }
         ]

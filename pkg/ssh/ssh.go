@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	vmetrics "github.com/VictoriaMetrics/metrics"
 	"github.com/pkg/errors"
 	"github.com/pkg/sftp"
 	"go.uber.org/zap"
@@ -64,39 +65,40 @@ func Service(authorizedKeys ...string) host.Configurator {
 				return errors.WithStack(err)
 			}
 
-			return run(ctx, signer, authKeys, set)
+			var shell string
+		loop:
+			for _, sh := range shells {
+				_, err := os.Stat(sh)
+				switch {
+				case err == nil:
+					shell = sh
+					break loop
+				case os.IsNotExist(err):
+				default:
+					return errors.WithStack(err)
+				}
+			}
+
+			return newServer(signer, authKeys, shell, set).Run(ctx)
 		}),
 	)
 }
-func run(
-	ctx context.Context,
+
+type server struct {
+	config *ssh.ServerConfig
+	shell  string
+
+	counterAttempts *vmetrics.Counter
+	counterSuccess  *vmetrics.Counter
+	gaugeActive     *vmetrics.Gauge
+}
+
+func newServer(
 	signer ssh.Signer,
 	authKeys [][]byte,
+	shell string,
 	metricSet *metrics.Set,
-) error {
-	var shell string
-loop:
-	for _, sh := range shells {
-		_, err := os.Stat(sh)
-		switch {
-		case err == nil:
-			shell = sh
-			break loop
-		case os.IsNotExist(err):
-		default:
-			return errors.WithStack(err)
-		}
-	}
-
-	l, err := net.Listen("tcp", ":"+strconv.Itoa(Port))
-	if err != nil {
-		return errors.WithStack(err)
-	}
-	defer l.Close()
-
-	counterAttempts := metricSet.GetOrCreateCounter("ssh_attempts_total")
-	counterSuccess := metricSet.GetOrCreateCounter("ssh_success_total")
-
+) *server {
 	config := &ssh.ServerConfig{
 		Config: ssh.Config{
 			KeyExchanges: []string{"curve25519-sha256"},
@@ -113,13 +115,24 @@ loop:
 			}
 			return nil, errors.New("unauthorized")
 		},
-		AuthLogCallback: func(conn ssh.ConnMetadata, method string, err error) {
-			if err == nil {
-				counterSuccess.Inc()
-			}
-		},
 	}
 	config.AddHostKey(signer)
+
+	return &server{
+		config:          config,
+		shell:           shell,
+		counterAttempts: metricSet.GetOrCreateCounter("ssh_attempts_total"),
+		counterSuccess:  metricSet.GetOrCreateCounter("ssh_success_total"),
+		gaugeActive:     metricSet.GetOrCreateGauge("ssh_sessions_active"),
+	}
+}
+
+func (s *server) Run(ctx context.Context) error {
+	l, err := net.Listen("tcp", ":"+strconv.Itoa(Port))
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	defer l.Close()
 
 	return parallel.Run(ctx, func(ctx context.Context, spawn parallel.SpawnFn) error {
 		spawn("watchdog", parallel.Fail, func(ctx context.Context) error {
@@ -137,10 +150,8 @@ loop:
 					return errors.WithStack(err)
 				}
 
-				counterAttempts.Inc()
-
 				spawn("client", parallel.Continue, func(ctx context.Context) error {
-					if err := client(ctx, conn, config, shell); err != nil {
+					if err := s.client(ctx, conn); err != nil {
 						logger.Get(ctx).Error("SSH connection failed.", zap.Error(err))
 					}
 
@@ -153,13 +164,20 @@ loop:
 	})
 }
 
-func client(ctx context.Context, conn net.Conn, config *ssh.ServerConfig, shell string) error {
+func (s *server) client(ctx context.Context, conn net.Conn) error {
 	defer conn.Close()
 
-	sConn, newCh, reqCh, err := ssh.NewServerConn(conn, config)
+	s.counterAttempts.Inc()
+
+	sConn, newCh, reqCh, err := ssh.NewServerConn(conn, s.config)
 	if err != nil {
 		return errors.WithStack(err)
 	}
+
+	s.counterSuccess.Inc()
+
+	s.gaugeActive.Inc()
+	defer s.gaugeActive.Dec()
 
 	return parallel.Run(ctx, func(ctx context.Context, spawn parallel.SpawnFn) error {
 		spawn("req", parallel.Exit, func(ctx context.Context) error {
@@ -186,7 +204,7 @@ func client(ctx context.Context, conn net.Conn, config *ssh.ServerConfig, shell 
 				spawn("channel", parallel.Continue, func(ctx context.Context) error {
 					switch chReq.ChannelType() {
 					case "session":
-						if err := sessionHandler(ctx, chReq, shell, reqCh); err != nil {
+						if err := s.sessionHandler(ctx, chReq, reqCh); err != nil {
 							logger.Get(ctx).Error("SSH session failed.", zap.Error(err))
 						}
 					case "direct-tcpip":
@@ -212,10 +230,9 @@ func client(ctx context.Context, conn net.Conn, config *ssh.ServerConfig, shell 
 }
 
 //nolint:gocyclo
-func sessionHandler(
+func (s *server) sessionHandler(
 	ctx context.Context,
 	chReq ssh.NewChannel,
-	shell string,
 	reqCh <-chan *ssh.Request,
 ) error {
 	ch, reqCh, err := chReq.Accept()
@@ -349,7 +366,7 @@ func sessionHandler(
 					defer ptm.Close()
 					defer pts.Close()
 
-					cmd := exec.Command(shell)
+					cmd := exec.Command(s.shell)
 					cmd.Dir = "/root"
 					cmd.SysProcAttr = &syscall.SysProcAttr{
 						Ctty: int(pts.Fd()),
