@@ -48,7 +48,7 @@ func Service(authorizedKeys ...string) host.Configurator {
 
 			authKeys := make([][]byte, 0, len(authorizedKeys))
 			for _, k := range authorizedKeys {
-				key, err := base64.RawStdEncoding.DecodeString(k)
+				key, err := base64.StdEncoding.DecodeString(k)
 				if err != nil {
 					return errors.Wrapf(err, "failed to base64 decode key %q", k)
 				}
@@ -105,8 +105,11 @@ func newServer(
 			Ciphers:      []string{"aes256-gcm@openssh.com"},
 			MACs:         []string{"hmac-sha2-512-etm@openssh.com"},
 		},
-		PublicKeyAuthAlgorithms: []string{"ssh-ed25519"},
+		PublicKeyAuthAlgorithms: []string{ssh.KeyAlgoSKED25519},
 		PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			if key.Type() != ssh.KeyAlgoSKED25519 {
+				return nil, errors.New("unauthorized")
+			}
 			mKey := key.Marshal()
 			for _, k := range authKeys {
 				if bytes.Equal(mKey, k) {
