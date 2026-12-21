@@ -2,16 +2,25 @@ package honey
 
 import (
 	"context"
+	_ "embed"
 	"net"
-	"strconv"
+	"net/netip"
 
+	"github.com/oschwald/geoip2-golang/v2"
 	"github.com/pkg/errors"
+	"go.uber.org/zap"
 
 	"github.com/outofforest/cloudless"
 	"github.com/outofforest/cloudless/pkg/eye/metrics"
 	"github.com/outofforest/cloudless/pkg/host"
+	"github.com/outofforest/logger"
 	"github.com/outofforest/parallel"
 )
+
+// https://www.maxmind.com/en/accounts/1474525/geoip/downloads
+//
+//go:embed GeoLite2-City_20261218.tar.gz
+var geoData []byte
 
 // Port Honey server listens on.
 const Port = 1024
@@ -27,11 +36,20 @@ func Service() host.Configurator {
 	)
 }
 func run(ctx context.Context, metricSet *metrics.Set) error {
-	l, err := net.Listen("tcp", ":"+strconv.Itoa(Port))
+	l, err := net.ListenTCP("tcp", &net.TCPAddr{
+		IP:   net.IPv4zero,
+		Port: Port,
+	})
 	if err != nil {
 		return errors.WithStack(err)
 	}
 	defer l.Close()
+
+	geoDB, err := geoip2.OpenBytes(geoData)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	defer geoDB.Close()
 
 	counterAttempts := metricSet.GetOrCreateCounter("honey_attempts_total")
 
@@ -42,17 +60,31 @@ func run(ctx context.Context, metricSet *metrics.Set) error {
 			return errors.WithStack(ctx.Err())
 		})
 		spawn("server", parallel.Fail, func(ctx context.Context) error {
+			log := logger.Get(ctx)
 			for {
-				conn, err := l.Accept()
+				conn, err := l.AcceptTCP()
 				if err != nil {
 					if ctx.Err() != nil {
 						return errors.WithStack(ctx.Err())
 					}
 					return errors.WithStack(err)
 				}
-				_ = conn.Close()
+
+				ip, ok := netip.AddrFromSlice(conn.RemoteAddr().(*net.TCPAddr).IP)
+				if ok {
+					city, err := geoDB.City(ip)
+					if err != nil && city.Location.Latitude != nil && city.Location.Longitude != nil {
+						log.Info("Honey connection", zap.Stringer("ip", ip),
+							zap.String("country", city.Country.Names.English),
+							zap.String("city", city.City.Names.English),
+							zap.Float64p("lat", city.Location.Latitude),
+							zap.Float64p("lon", city.Location.Longitude))
+					}
+				}
 
 				counterAttempts.Inc()
+
+				_ = conn.Close()
 			}
 		})
 
