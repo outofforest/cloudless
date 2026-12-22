@@ -61,6 +61,7 @@ func run(ctx context.Context, metricSet *metrics.Set) error {
 		})
 		spawn("server", parallel.Fail, func(ctx context.Context) error {
 			log := logger.Get(ctx)
+			mask := net.CIDRMask(24, 32)
 			for {
 				conn, err := l.AcceptTCP()
 				if err != nil {
@@ -72,15 +73,20 @@ func run(ctx context.Context, metricSet *metrics.Set) error {
 
 				counterAttempts.Inc()
 
-				ip, ok := netip.AddrFromSlice(conn.RemoteAddr().(*net.TCPAddr).IP.To4())
-				if ok {
-					city, err := geoDB.City(ip)
-					if err == nil && city.Location.Latitude != nil && city.Location.Longitude != nil {
-						log.Info("Honey connection", zap.Stringer("ip", ip),
-							zap.String("country", city.Country.Names.English),
-							zap.String("city", city.City.Names.English),
-							zap.Float64p("lat", city.Location.Latitude),
-							zap.Float64p("lon", city.Location.Longitude))
+				ip := conn.RemoteAddr().(*net.TCPAddr).IP.To4()
+				if ip != nil {
+					addr, ok := netip.AddrFromSlice(ip)
+					if ok {
+						city, err := geoDB.City(addr)
+						if err == nil && city.Location.Latitude != nil && city.Location.Longitude != nil {
+							log.Info("Honey connection",
+								zap.Stringer("ip", ip),
+								zap.Stringer("net", ip.Mask(mask)),
+								zap.String("country", city.Country.Names.English),
+								zap.String("city", city.City.Names.English),
+								zap.Float64p("lat", city.Location.Latitude),
+								zap.Float64p("lon", city.Location.Longitude))
+						}
 					}
 				}
 
