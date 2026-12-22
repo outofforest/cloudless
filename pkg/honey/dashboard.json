@@ -5,8 +5,8 @@
     "name": "ad88wr2",
     "namespace": "default",
     "uid": "fef2b32b-474a-4977-97b8-e25580c28568",
-    "resourceVersion": "1797278021960985",
-    "generation": 1,
+    "resourceVersion": "1797942096648006",
+    "generation": 2,
     "creationTimestamp": "2026-12-14T19:53:41Z",
     "labels": {
       "grafana.app/deprecatedInternalID": "2362083321860096"
@@ -15,9 +15,11 @@
       "grafana.app/createdBy": "access-policy:service",
       "grafana.app/managedBy": "classic-file-provisioning",
       "grafana.app/managerId": "Static",
-      "grafana.app/sourceChecksum": "c8c585d5db885dd22437522cc95850ba",
+      "grafana.app/sourceChecksum": "ecf6a0234ffe944541390c8de0345dad",
       "grafana.app/sourcePath": "/cloudless/apps/grafana/provisioning/dashboards/2.json",
-      "grafana.app/sourceTimestamp": "1797277915000",
+      "grafana.app/sourceTimestamp": "1797941985000",
+      "grafana.app/updatedBy": "access-policy:service",
+      "grafana.app/updatedTimestamp": "2026-12-22T12:21:36Z",
       "grafana.app/folder": ""
     }
   },
@@ -340,7 +342,7 @@
                       "spec": {
                         "direction": "backward",
                         "editorMode": "code",
-                        "expr": "topk(100,\n  sum by (ip) (\n    count_over_time(\n      {box=\"honey\"} | json | ip!=\"\" [$__range]\n    )\n  )\n)",
+                        "expr": "topk(100,\n  sum by (net) (\n    count_over_time(\n      {box=\"honey\"} | json | net!=\"\" [$__range]\n    )\n  )\n)",
                         "queryType": "instant"
                       },
                       "version": "v0"
