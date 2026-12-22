@@ -70,7 +70,9 @@ func run(ctx context.Context, metricSet *metrics.Set) error {
 					return errors.WithStack(err)
 				}
 
-				ip, ok := netip.AddrFromSlice(conn.RemoteAddr().(*net.TCPAddr).IP)
+				counterAttempts.Inc()
+
+				ip, ok := netip.AddrFromSlice(conn.RemoteAddr().(*net.TCPAddr).IP.To4())
 				if ok {
 					city, err := geoDB.City(ip)
 					if err == nil && city.Location.Latitude != nil && city.Location.Longitude != nil {
@@ -81,8 +83,6 @@ func run(ctx context.Context, metricSet *metrics.Set) error {
 							zap.Float64p("lon", city.Location.Longitude))
 					}
 				}
-
-				counterAttempts.Inc()
 
 				_ = conn.Close()
 			}
