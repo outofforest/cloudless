@@ -4,22 +4,21 @@
   "metadata": {
     "name": "ad88wr2",
     "namespace": "default",
-    "uid": "fef2b32b-474a-4977-97b8-e25580c28568",
-    "resourceVersion": "1797947898076003",
-    "generation": 3,
-    "creationTimestamp": "2026-12-14T19:53:41Z",
+    "uid": "a6790974-fa02-4ab1-adf3-89a96203e333",
+    "resourceVersion": "1798015789593011",
+    "generation": 1,
+    "creationTimestamp": "2026-12-23T08:49:49Z",
     "labels": {
-      "grafana.app/deprecatedInternalID": "2362083321860096"
+      "grafana.app/deprecatedInternalID": "952905419251712"
     },
     "annotations": {
       "grafana.app/createdBy": "access-policy:service",
       "grafana.app/managedBy": "classic-file-provisioning",
       "grafana.app/managerId": "Static",
-      "grafana.app/sourceChecksum": "2de8598725c4a4d61cab95983ce4c0a0",
+      "grafana.app/sourceChecksum": "3163dd3da417f40cdf116a9e0e408321",
       "grafana.app/sourcePath": "/cloudless/apps/grafana/provisioning/dashboards/2.json",
-      "grafana.app/sourceTimestamp": "1797947889000",
+      "grafana.app/sourceTimestamp": "1798015661000",
       "grafana.app/updatedBy": "access-policy:service",
-      "grafana.app/updatedTimestamp": "2026-12-22T13:58:18Z",
       "grafana.app/folder": ""
     }
   },
@@ -185,7 +184,7 @@
                       "spec": {
                         "direction": "backward",
                         "editorMode": "code",
-                        "expr": "sum by (lat, lon) (\n  count_over_time(\n    {box=\"honey\"} | json | lat!=\"\" | lon!=\"\" [$__range]\n  )\n)",
+                        "expr": "topk(500,\nsum by (lat, lon) (\n  count_over_time(\n    {box=\"honey\"}\n    | json net, lat, lon\n    | net=~`${net:regex}`\n    | lat!=\"\"\n    | lon!=\"\"\n    [$__range]\n  )\n))",
                         "queryType": "instant"
                       },
                       "version": "v0"
@@ -359,10 +358,11 @@
                 },
                 "view": {
                   "allLayers": true,
-                  "dashboardVariable": false,
-                  "id": "coords",
-                  "lat": 39.228598,
-                  "lon": 1.797558,
+                  "dashboardVariable": true,
+                  "dashboardVariableName": "area",
+                  "id": "zero",
+                  "lat": 0,
+                  "lon": 0,
                   "noRepeat": false,
                   "zoom": 2.26
                 }
@@ -392,7 +392,7 @@
                       "spec": {
                         "direction": "backward",
                         "editorMode": "code",
-                        "expr": "sum by (net, ip) (\n  count_over_time(\n    {box=\"honey\"} | json | net!=\"\" | ip!=\"\" [$__range]\n  )\n)",
+                        "expr": "topk(500,\n  sum by (net, ip) (\n    count_over_time(\n      {box=\"honey\"}\n        | json net, ip, lat, lon\n        | net!=\"\" | ip!=\"\"\n        | ${areaFilter:raw}\n      [$__range]\n    )\n  )\n)",
                         "queryType": "instant"
                       },
                       "version": "v0"
@@ -478,7 +478,140 @@
           "description": "",
           "id": 4,
           "links": [],
-          "title": "Sources",
+          "title": "Networks",
+          "vizConfig": {
+            "group": "table",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "custom": {
+                    "align": "auto",
+                    "cellOptions": {
+                      "type": "auto"
+                    },
+                    "footer": {
+                      "reducers": []
+                    },
+                    "inspect": false
+                  },
+                  "links": [
+                    {
+                      "title": "Show data for this network",
+                      "url": "${__url.path}${__url.params:exclude:var-net}&var-net=${__data.fields[\"net\"]}"
+                    }
+                  ],
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      },
+                      {
+                        "color": "red",
+                        "value": 80
+                      }
+                    ]
+                  }
+                },
+                "overrides": []
+              },
+              "options": {
+                "cellHeight": "sm",
+                "showHeader": true,
+                "showRowNumbers": false,
+                "sortBy": [
+                  {
+                    "desc": true,
+                    "displayName": "requests"
+                  }
+                ],
+                "zebraStriping": false
+              }
+            },
+            "version": "13.4.0"
+          }
+        }
+      },
+      "panel-5": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "P8E80F9AEF21F6940"
+                      },
+                      "group": "loki",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "direction": "backward",
+                        "editorMode": "code",
+                        "expr": "topk(500,\n  sum by (ip) (\n    count_over_time(\n      {box=\"honey\"}\n        | json net, ip, lat, lon\n        | ip!=\"\"\n        | net=~`${net:regex}`\n        | ${areaFilter:raw}\n      [$__range]\n    )\n  )\n)",
+                        "queryType": "instant"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {},
+              "transformations": [
+                {
+                  "group": "organize",
+                  "kind": "Transformation",
+                  "spec": {
+                    "options": {
+                      "excludeByName": {
+                        "Time": true
+                      },
+                      "includeByName": {},
+                      "indexByName": {
+                        "Value #A (sum)": 1,
+                        "ip (count)": 2,
+                        "net": 0
+                      },
+                      "renameByName": {
+                        "Value #A": "requests",
+                        "Value #A (sum)": "requests",
+                        "ip (count)": "ips"
+                      }
+                    }
+                  }
+                },
+                {
+                  "group": "sortBy",
+                  "kind": "Transformation",
+                  "spec": {
+                    "options": {
+                      "fields": {},
+                      "sort": [
+                        {
+                          "desc": true,
+                          "field": "requests"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "description": "",
+          "id": 5,
+          "links": [],
+          "title": "IPs",
           "vizConfig": {
             "group": "table",
             "kind": "VizConfig",
@@ -518,6 +651,12 @@
                 "cellHeight": "sm",
                 "showHeader": true,
                 "showRowNumbers": false,
+                "sortBy": [
+                  {
+                    "desc": true,
+                    "displayName": "requests"
+                  }
+                ],
                 "zebraStriping": false
               }
             },
@@ -538,7 +677,7 @@
                 "name": "panel-2"
               },
               "height": 8,
-              "width": 16,
+              "width": 10,
               "x": 0,
               "y": 0
             }
@@ -552,7 +691,20 @@
               },
               "height": 8,
               "width": 8,
-              "x": 16,
+              "x": 10,
+              "y": 0
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-5"
+              },
+              "height": 8,
+              "width": 6,
+              "x": 18,
               "y": 0
             }
           },
@@ -563,7 +715,7 @@
                 "kind": "ElementReference",
                 "name": "panel-3"
               },
-              "height": 15,
+              "height": 24,
               "width": 24,
               "x": 0,
               "y": 8
@@ -572,7 +724,20 @@
         ]
       }
     },
-    "links": [],
+    "links": [
+      {
+        "asDropdown": true,
+        "icon": "external link",
+        "includeVars": false,
+        "keepTime": false,
+        "tags": [],
+        "targetBlank": false,
+        "title": "All networks",
+        "tooltip": "",
+        "type": "link",
+        "url": "${__url.path}${__url.params:exclude:var-net}&var-net=$__all"
+      }
+    ],
     "liveNow": false,
     "preferences": {
       "layout": {
@@ -605,6 +770,118 @@
       "to": "now"
     },
     "title": "Honey",
-    "variables": []
+    "variables": [
+      {
+        "kind": "CustomVariable",
+        "spec": {
+          "allowCustomValue": false,
+          "current": {
+            "text": "-188.26138819317674,-20.50505883410443,171.73861180682323,71.82545541511479",
+            "value": "-188.26138819317674,-20.50505883410443,171.73861180682323,71.82545541511479"
+          },
+          "hide": "hideVariable",
+          "includeAll": false,
+          "multi": false,
+          "name": "area",
+          "options": [],
+          "query": "-180,-90,180,90",
+          "skipUrlSync": false,
+          "valuesFormat": "csv"
+        }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "allowCustomValue": true,
+          "current": {
+            "text": "lon >= -37.318091573048484 | lon <= 23.152692903127704 | lat >= 26.759641244962367 | lat <= 68.09719642060037",
+            "value": "lon >= -37.318091573048484 | lon <= 23.152692903127704 | lat >= 26.759641244962367 | lat <= 68.09719642060037"
+          },
+          "definition": "",
+          "hide": "hideVariable",
+          "includeAll": false,
+          "multi": false,
+          "name": "areaFilter",
+          "options": [],
+          "query": {
+            "datasource": {
+              "name": "infinity"
+            },
+            "group": "yesoreyeram-infinity-datasource",
+            "kind": "DataQuery",
+            "spec": {
+              "infinityQuery": {
+                "columns": [
+                  {
+                    "selector": "",
+                    "text": "",
+                    "type": "string"
+                  }
+                ],
+                "data": "minLon,minLat,maxLon,maxLat\n${area:raw}",
+                "filters": [],
+                "format": "table",
+                "parser": "uql",
+                "refId": "",
+                "root_selector": "",
+                "source": "inline",
+                "type": "csv",
+                "uql": "parse-csv\n| project \"__value\"=strcat('lon >= ', \"minLon\", ' | lon <= ', \"maxLon\", ' | lat >= ', \"minLat\", ' | lat <= ', \"maxLat\")",
+                "url": "",
+                "url_options": {
+                  "data": "",
+                  "method": "GET"
+                }
+              },
+              "queryType": "infinity",
+              "refId": "variable"
+            },
+            "version": "v0"
+          },
+          "refresh": "onDashboardLoad",
+          "regex": "",
+          "regexApplyTo": "value",
+          "skipUrlSync": false,
+          "sort": "disabled"
+        }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "allValue": ".*",
+          "allowCustomValue": false,
+          "current": {
+            "text": "All",
+            "value": "$__all"
+          },
+          "definition": "",
+          "hide": "dontHide",
+          "includeAll": true,
+          "label": "Network",
+          "multi": false,
+          "name": "net",
+          "options": [],
+          "query": {
+            "datasource": {
+              "name": "P8E80F9AEF21F6940"
+            },
+            "group": "loki",
+            "kind": "DataQuery",
+            "spec": {
+              "label": "net",
+              "refId": "LokiVariableQueryEditor-VariableQuery",
+              "stream": "{box=\"honey\"}",
+              "type": 2
+            },
+            "version": "v0"
+          },
+          "refresh": "onDashboardLoad",
+          "regex": "",
+          "regexApplyTo": "value",
+          "skipUrlSync": false,
+          "sort": "alphabeticalAsc"
+        }
+      }
+    ]
   }
 }
