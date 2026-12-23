@@ -1,6 +1,8 @@
 package shield
 
 import (
+	"net"
+
 	"github.com/google/nftables"
 	"github.com/pkg/errors"
 
@@ -9,6 +11,18 @@ import (
 	"github.com/outofforest/cloudless/pkg/host/firewall/rules"
 	"github.com/outofforest/cloudless/pkg/parse"
 )
+
+// Drop drops traffic coming from networks.
+func Drop(networks ...string) host.Configurator {
+	nets := make([]net.IPNet, 0, len(networks))
+	for _, n := range networks {
+		nets = append(nets, parse.IPNet4(n))
+	}
+	return func(c *host.Configuration) error {
+		c.AddFirewallDrops(nets...)
+		return nil
+	}
+}
 
 // Forward allows connections to be made from input to output interface.
 func Forward(inIface, outIface string) host.Configurator {

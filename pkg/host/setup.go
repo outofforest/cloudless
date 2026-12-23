@@ -210,7 +210,8 @@ type Configuration struct {
 	networks            []InterfaceConfig
 	bridges             []InterfaceConfig
 	vlans               []VLANConfig
-	firewall            []firewall.RuleSource
+	firewallDrops       []net.IPNet
+	firewallRules       []firewall.RuleSource
 	hugePages           uint64
 	prune               []PruneFn
 	prepare             []PrepareFn
@@ -255,7 +256,8 @@ func NewSubconfiguration(c *Configuration) (*Configuration, func()) {
 		c.AddNetworks(c2.networks...)
 		c.AddBridges(c2.bridges...)
 		c.AddVLANs(c2.vlans...)
-		c.AddFirewallRules(c2.firewall...)
+		c.AddFirewallDrops(c2.firewallDrops...)
+		c.AddFirewallRules(c2.firewallRules...)
 		c.AddHugePages(c2.hugePages)
 		c.mounts = append(c.mounts, c2.mounts...)
 		c.Prune(c2.prune...)
@@ -405,9 +407,14 @@ func (c *Configuration) AddVLANs(vlans ...VLANConfig) {
 	c.vlans = append(c.vlans, vlans...)
 }
 
+// AddFirewallDrops add firewall drop config for networks.
+func (c *Configuration) AddFirewallDrops(networks ...net.IPNet) {
+	c.firewallDrops = append(c.firewallDrops, networks...)
+}
+
 // AddFirewallRules add firewall rules.
 func (c *Configuration) AddFirewallRules(sources ...firewall.RuleSource) {
-	c.firewall = append(c.firewall, sources...)
+	c.firewallRules = append(c.firewallRules, sources...)
 }
 
 // AddHugePages adds number of hugepages to be allocated.
@@ -582,7 +589,7 @@ func Run(ctx context.Context, configurators ...Configurator) error {
 			if err := configureVLANs(cfg.vlans); err != nil {
 				return err
 			}
-			if err := configureFirewall(cfg.firewall); err != nil {
+			if err := configureFirewall(cfg.firewallDrops, cfg.firewallRules); err != nil {
 				return err
 			}
 			if err := configureGateway(cfg.gateway); err != nil {
@@ -1172,13 +1179,43 @@ func removeOldRoot() error {
 	return errors.WithStack(os.RemoveAll("/oldroot"))
 }
 
-func configureFirewall(sources []firewall.RuleSource) error {
+func configureFirewall(drops []net.IPNet, sources []firewall.RuleSource) error {
 	chains, err := firewall.EnsureChains()
 	if err != nil {
 		return err
 	}
 
 	conn := &nftables.Conn{}
+
+	// Drops must be applied first so there is no window where intruder might access services.
+	for _, d := range drops {
+		ip1, ip2, err := nftables.NetFirstAndLastIP(d.String())
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		ip1 = ip1.To4()
+		ip2 = ip2.To4()
+		if ip1 == nil || ip2 == nil {
+			return errors.New("invalid IPv4 network")
+		}
+
+		var elements []nftables.SetElement
+		if ip1.Equal(ip2) {
+			elements = []nftables.SetElement{{Key: ip1, IntervalEnd: true}}
+		} else {
+			elements = []nftables.SetElement{
+				{Key: ip1},
+				{Key: ip2, IntervalEnd: true},
+			}
+		}
+
+		if err := conn.SetAddElements(chains.V4Drop, elements); err != nil {
+			return fmt.Errorf("add elements: %w", err)
+		}
+		if err := conn.Flush(); err != nil {
+			return errors.WithStack(err)
+		}
+	}
 
 	for _, s := range sources {
 		rules, err := s(chains)

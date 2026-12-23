@@ -2,8 +2,8 @@ package firewall
 
 import (
 	"github.com/google/nftables"
+	"github.com/google/nftables/expr"
 	"github.com/pkg/errors"
-	"github.com/samber/lo"
 
 	"github.com/outofforest/cloudless/pkg/host/firewall/rules"
 )
@@ -36,15 +36,23 @@ func EnsureChains() (Chains, error) {
 		Type:     nftables.ChainTypeFilter,
 		Hooknum:  nftables.ChainHookInput,
 		Priority: nftables.ChainPriorityFilter,
-		Policy:   lo.ToPtr(nftables.ChainPolicyDrop),
+		Policy:   new(nftables.ChainPolicyDrop),
+	})
+	dropFilterInputChainV4 := c.AddChain(&nftables.Chain{
+		Name:     "drop_" + filterInputChainName,
+		Table:    nfTableV4,
+		Type:     nftables.ChainTypeFilter,
+		Hooknum:  nftables.ChainHookInput,
+		Priority: nftables.ChainPriorityFilter,
+		Policy:   new(nftables.ChainPolicyAccept),
 	})
 	filterInputChainV4 := c.AddChain(&nftables.Chain{
 		Name:     filterInputChainName,
 		Table:    nfTableV4,
 		Type:     nftables.ChainTypeFilter,
 		Hooknum:  nftables.ChainHookInput,
-		Priority: nftables.ChainPriorityFilter,
-		Policy:   lo.ToPtr(nftables.ChainPolicyDrop),
+		Priority: new(*nftables.ChainPriorityFilter + 1),
+		Policy:   new(nftables.ChainPolicyDrop),
 	})
 	c.AddChain(&nftables.Chain{
 		Name:     filterOutputChainName,
@@ -52,7 +60,7 @@ func EnsureChains() (Chains, error) {
 		Type:     nftables.ChainTypeFilter,
 		Hooknum:  nftables.ChainHookOutput,
 		Priority: nftables.ChainPriorityFilter,
-		Policy:   lo.ToPtr(nftables.ChainPolicyAccept),
+		Policy:   new(nftables.ChainPolicyAccept),
 	})
 	c.AddChain(&nftables.Chain{
 		Name:     filterOutputChainName,
@@ -60,7 +68,7 @@ func EnsureChains() (Chains, error) {
 		Type:     nftables.ChainTypeFilter,
 		Hooknum:  nftables.ChainHookOutput,
 		Priority: nftables.ChainPriorityFilter,
-		Policy:   lo.ToPtr(nftables.ChainPolicyAccept),
+		Policy:   new(nftables.ChainPolicyAccept),
 	})
 	c.AddChain(&nftables.Chain{
 		Name:     filterForwardChainName,
@@ -68,15 +76,23 @@ func EnsureChains() (Chains, error) {
 		Type:     nftables.ChainTypeFilter,
 		Hooknum:  nftables.ChainHookForward,
 		Priority: nftables.ChainPriorityFilter,
-		Policy:   lo.ToPtr(nftables.ChainPolicyDrop),
+		Policy:   new(nftables.ChainPolicyDrop),
+	})
+	dropFilterForwardChainV4 := c.AddChain(&nftables.Chain{
+		Name:     "drop_" + filterForwardChainName,
+		Table:    nfTableV4,
+		Type:     nftables.ChainTypeFilter,
+		Hooknum:  nftables.ChainHookForward,
+		Priority: nftables.ChainPriorityFilter,
+		Policy:   new(nftables.ChainPolicyAccept),
 	})
 	filterForwardChainV4 := c.AddChain(&nftables.Chain{
 		Name:     filterForwardChainName,
 		Table:    nfTableV4,
 		Type:     nftables.ChainTypeFilter,
 		Hooknum:  nftables.ChainHookForward,
-		Priority: nftables.ChainPriorityFilter,
-		Policy:   lo.ToPtr(nftables.ChainPolicyDrop),
+		Priority: new(*nftables.ChainPriorityFilter + 1),
+		Policy:   new(nftables.ChainPolicyDrop),
 	})
 	natOutputChainV4 := c.AddChain(&nftables.Chain{
 		Name:     natOutputChainName,
@@ -84,7 +100,7 @@ func EnsureChains() (Chains, error) {
 		Type:     nftables.ChainTypeNAT,
 		Hooknum:  nftables.ChainHookOutput,
 		Priority: nftables.ChainPriorityNATSource,
-		Policy:   lo.ToPtr(nftables.ChainPolicyAccept),
+		Policy:   new(nftables.ChainPolicyAccept),
 	})
 	natPreroutingChainV4 := c.AddChain(&nftables.Chain{
 		Name:     natPreroutingChainName,
@@ -92,7 +108,7 @@ func EnsureChains() (Chains, error) {
 		Type:     nftables.ChainTypeNAT,
 		Hooknum:  nftables.ChainHookPrerouting,
 		Priority: nftables.ChainPriorityNATDest,
-		Policy:   lo.ToPtr(nftables.ChainPolicyAccept),
+		Policy:   new(nftables.ChainPolicyAccept),
 	})
 	natPostroutingChainV4 := c.AddChain(&nftables.Chain{
 		Name:     natPostroutingChainName,
@@ -100,7 +116,40 @@ func EnsureChains() (Chains, error) {
 		Type:     nftables.ChainTypeNAT,
 		Hooknum:  nftables.ChainHookPostrouting,
 		Priority: nftables.ChainPriorityNATSource,
-		Policy:   lo.ToPtr(nftables.ChainPolicyAccept),
+		Policy:   new(nftables.ChainPolicyAccept),
+	})
+
+	dropSetV4 := &nftables.Set{
+		Table:    dropFilterInputChainV4.Table,
+		Name:     "dropped_sources",
+		KeyType:  nftables.TypeIPAddr,
+		Interval: true, // allows CIDR ranges
+	}
+
+	if err := c.AddSet(dropSetV4, nil); err != nil {
+		return Chains{}, err
+	}
+
+	dropExprs := []expr.Any{
+		&expr.Payload{
+			DestRegister: 1,
+			Base:         expr.PayloadBaseNetworkHeader,
+			Offset:       12,
+			Len:          4,
+		},
+		&expr.Lookup{SourceRegister: 1, SetName: dropSetV4.Name, SetID: dropSetV4.ID},
+		&expr.Counter{},
+		&expr.Verdict{Kind: expr.VerdictDrop},
+	}
+	c.AddRule(&nftables.Rule{
+		Table: dropFilterInputChainV4.Table,
+		Chain: dropFilterInputChainV4,
+		Exprs: dropExprs,
+	})
+	c.AddRule(&nftables.Rule{
+		Table: dropFilterForwardChainV4.Table,
+		Chain: dropFilterForwardChainV4,
+		Exprs: dropExprs,
 	})
 
 	c.AddRule(&nftables.Rule{
@@ -153,6 +202,7 @@ func EnsureChains() (Chains, error) {
 		return Chains{}, errors.WithStack(err)
 	}
 	return Chains{
+		V4Drop:           dropSetV4,
 		V4FilterInput:    filterInputChainV4,
 		V4FilterForward:  filterForwardChainV4,
 		V4NATOutput:      natOutputChainV4,
@@ -164,6 +214,7 @@ func EnsureChains() (Chains, error) {
 
 // Chains is the list of chains to be used for rules.
 type Chains struct {
+	V4Drop           *nftables.Set
 	V4FilterInput    *nftables.Chain
 	V4FilterForward  *nftables.Chain
 	V4NATOutput      *nftables.Chain
