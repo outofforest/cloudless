@@ -121,6 +121,7 @@ func Container(appName string, configurators ...Configurator) host.Configurator 
 		container.RunImage(pkg.GrafanaDockerImage,
 			container.EnvVar("GF_USERS_ALLOW_SIGN_UP", "false"),
 			container.EnvVar("GF_PATHS_PROVISIONING", filepath.Join(appDir, "provisioning")),
+			container.EnvVar("GF_PLUGINS_PREINSTALL_SYNC", "yesoreyeram-infinity-datasource"),
 			container.EnvVar("GF_PATHS_DATA", filepath.Join(appDir, "data")),
 			container.EnvVar("GF_SERVER_HTTP_PORT", strconv.Itoa(Port)),
 			container.EnvVar("GF_LOG_MODE", "console"),

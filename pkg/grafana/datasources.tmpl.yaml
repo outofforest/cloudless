@@ -1,5 +1,9 @@
 apiVersion: 1
 datasources:
+- name: Infinity
+  type: yesoreyeram-infinity-datasource
+  uid: infinity
+  access: proxy
 {{ range . }}
 - name: {{ .Name }}
   type: {{ .Type }}
