@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -1199,18 +1200,19 @@ func configureFirewall(drops []net.IPNet, sources []firewall.RuleSource) error {
 			return errors.New("invalid IPv4 network")
 		}
 
-		var elements []nftables.SetElement
-		if ip1.Equal(ip2) {
-			elements = []nftables.SetElement{{Key: ip1, IntervalEnd: true}}
-		} else {
-			elements = []nftables.SetElement{
-				{Key: ip1},
-				{Key: ip2, IntervalEnd: true},
-			}
+		addr, ok := netip.AddrFromSlice(ip2)
+		if !ok {
+			return errors.New("invalid IPv4 address")
+		}
+
+		elements := []nftables.SetElement{{Key: ip1}, {}}[:1]
+		// There is no next address after 255.255.255.255.
+		if end := addr.Next(); end.IsValid() {
+			elements = append(elements, nftables.SetElement{Key: end.AsSlice(), IntervalEnd: true})
 		}
 
 		if err := conn.SetAddElements(chains.V4Drop, elements); err != nil {
-			return fmt.Errorf("add elements: %w", err)
+			return errors.WithStack(err)
 		}
 		if err := conn.Flush(); err != nil {
 			return errors.WithStack(err)
