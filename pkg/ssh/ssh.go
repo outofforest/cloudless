@@ -100,10 +100,14 @@ func newServer(
 	metricSet *metrics.Set,
 ) *server {
 	config := &ssh.ServerConfig{
+		ServerVersion: "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.1",
 		Config: ssh.Config{
 			KeyExchanges: []string{"curve25519-sha256"},
 			Ciphers:      []string{"aes256-gcm@openssh.com"},
 			MACs:         []string{"hmac-sha2-512-etm@openssh.com"},
+		},
+		BannerCallback: func(conn ssh.ConnMetadata) string {
+			return "Password is presented after completing 10th level of tetris game on https://play.tetris.com. Good luck!\r\n"
 		},
 		PublicKeyAuthAlgorithms: []string{ssh.KeyAlgoSKED25519},
 		PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
